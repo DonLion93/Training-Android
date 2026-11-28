@@ -30,7 +30,7 @@ body { margin: 0; }
   --accent: #0b63c9;
   --accent-ink: #ffffff;
   --good: #1e8e5a;
-  --good-ink: #ffffff;
+  --good-ink: #ffffff; --gold: #9a6400;
   --over: #7c3aed;
   --danger: #b3261e;
   --danger-ink: #ffffff;
@@ -42,19 +42,19 @@ body { margin: 0; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #0e151b; --surface: #16202a; --ink: #e8eef3; --muted: #93a3b3; --line: #26333f; --track: #243240;
-    --accent: #4da3ff; --accent-ink: #06121f; --good: #43c28a; --good-ink: #06121f; --over: #b794f6; --danger: #ff8a80; --danger-ink: #3a0b08;
+    --accent: #4da3ff; --accent-ink: #06121f; --good: #43c28a; --good-ink: #06121f; --gold: #f5c542; --over: #b794f6; --danger: #ff8a80; --danger-ink: #3a0b08;
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
   --bg: #0e151b; --surface: #16202a; --ink: #e8eef3; --muted: #93a3b3; --line: #26333f; --track: #243240;
-  --accent: #4da3ff; --accent-ink: #06121f; --good: #43c28a; --good-ink: #06121f; --over: #b794f6; --danger: #ff8a80; --danger-ink: #3a0b08;
+  --accent: #4da3ff; --accent-ink: #06121f; --good: #43c28a; --good-ink: #06121f; --gold: #f5c542; --over: #b794f6; --danger: #ff8a80; --danger-ink: #3a0b08;
   color-scheme: dark;
 }
 /* Schwarz: echtes Schwarz als Grund, Karten nur minimal abgesetzt. Steht nach den Dunkel-Blöcken, damit es sie überschreibt. */
 :root[data-theme="black"] {
   --bg: #000000; --surface: #0a0a0a; --ink: #f2f2f2; --muted: #8c959e; --line: #1d1d1d; --track: #1a1a1a;
-  --accent: #4da3ff; --accent-ink: #06121f; --good: #43c28a; --good-ink: #06121f; --over: #b794f6; --danger: #ff8a80; --danger-ink: #3a0b08;
+  --accent: #4da3ff; --accent-ink: #06121f; --good: #43c28a; --good-ink: #06121f; --gold: #f5c542; --over: #b794f6; --danger: #ff8a80; --danger-ink: #3a0b08;
   color-scheme: dark;
 }
 body {
@@ -155,7 +155,7 @@ button.day { background: transparent; cursor: pointer; }
 .chk input:checked + .box::after { opacity: 1; }
 .chk input:focus-visible + .box { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ex { display: grid; min-width: 0; }
-.ex-name { font-weight: 600; font-size: 16px; overflow-wrap: anywhere; cursor: pointer; }
+.ex-name { font-weight: 600; font-size: 16px; overflow-wrap: anywhere; }
 .ex-goal { font-size: 13px; color: var(--muted); }
 .ex-goal b { color: var(--over); font-weight: 600; }
 .cnt { display: flex; align-items: center; gap: 6px; }
@@ -633,6 +633,9 @@ html.sw-nav .tabs { touch-action: none; }
 .rg::-moz-range-thumb { width: 24px; height: 24px; border-radius: 50%; background: #fff; border: 0; box-shadow: 0 1px 3px rgba(0, 0, 0, .4); }
 .rg:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
+/* Neuer Tagesrekord einer Übung: Wert in Gold */
+.cnt input.rec { color: var(--gold); border-color: var(--gold); font-weight: 700; }
+
 </style>
 </head>
 <body>
@@ -788,9 +791,13 @@ html.sw-nav .tabs { touch-action: none; }
 (function () {
   "use strict";
 
-  App.version = "1.43.0";
+  App.version = "1.44.0";
 
   App.changelog = [
+    { v: "1.44.0", date: "2026-11-25", items: [
+      "Geändert: Im Trainingsplan hakst du eine Übung nur noch über das Kästchen ganz links ab oder wieder ab. Ein Tipp auf den Namen der Übung macht nichts mehr.",
+      "Neu: Übertrifft ein eingetragener Wert den bisherigen Tagesbestwert dieser Übung, wird er golden. Gleichstand zählt nicht, und die allererste Eintragung einer Übung auch nicht, weil es dann noch nichts zu schlagen gibt."
+    ] },
     { v: "1.43.0", date: "2026-11-24", items: [
       "Fix: Der Knopf „Pause nötig“ unten im Trainingsplan verschwindet sofort, sobald du eine Übung abhakst oder etwas einträgst, und erscheint wieder, wenn du alles entfernst. Ein Reiterwechsel ist nicht mehr nötig."
     ] },
@@ -5282,6 +5289,20 @@ html.sw-nav .tabs { touch-action: none; }
         });
       }
 
+      /* Bisheriger Tagesbestwert je Übung (gleicher Name und gleiche Einheit wie bei den Rekorden): alle archivierten Wochen
+         und die übrigen Tage dieser Woche, ohne den gerade angezeigten Tag. Wird je Tagesansicht einmal berechnet. */
+      var bestMap = null, bestFor = -1;
+      function bestBefore(e) {
+        if (!bestMap || bestFor !== sel) {
+          var st = S.state(), m = {};
+          function add(it) { if (it && it[3] > 0) { var k = it[0] + "|" + it[1]; if (!(m[k] >= it[3])) m[k] = it[3]; } }
+          st.reports.forEach(function (rp) { if (rp.w !== st.weekStart) rp.d.forEach(function (day) { if (day) day.forEach(add); }); });
+          for (var i = 0; i < 7; i++) if (i !== sel) { var its = C.dayItems(st, i); if (its) its.forEach(add); }
+          bestMap = m; bestFor = sel;
+        }
+        return bestMap[e.name + "|" + e.unit] || 0;
+      }
+
       function paintRow(r) {
         var v = C.doneOf(S.state(), sel, r.e.id), e = r.e;
         var full = v >= e.target;
@@ -5290,6 +5311,10 @@ html.sw-nav .tabs { touch-action: none; }
         r.chk.checked = full;
         r.goal.replaceChildren("Ziel: " + e.target + " " + e.unit);
         if (v > e.target) r.goal.append(" · ", el("b", { text: "+" + Math.round((v / e.target - 1) * 100) + " % über Ziel" }));
+        var prev = bestBefore(e), rec = v > 0 && prev > 0 && v > prev;
+        r.num.classList.toggle("rec", rec);
+        r.num.title = rec ? "Neuer Tagesrekord, bisher " + prev + " " + e.unit : "";
+        r.num.setAttribute("aria-label", e.name + " erreicht (" + e.unit + ")" + (rec ? ", neuer Tagesrekord" : ""));
         var rp = C.pct(v / e.target);
         r.fill.style.width = Math.min(100, rp) + "%";
         C.tint(r.fill, v > 0 ? rp : null);
@@ -5384,11 +5409,11 @@ html.sw-nav .tabs { touch-action: none; }
         var fill = el("i");
         var li = el("li", { class: "xrow" },
           el("label", { class: "chk" }, chk, el("span", { class: "box", "aria-hidden": "true" })),
-          el("div", { class: "ex" }, el("label", { class: "ex-name", for: cid, text: e.name }), goal),
+          el("div", { class: "ex" }, el("div", { class: "ex-name", text: e.name }), goal),
           el("div", { class: "cnt" }, num, el("span", { class: "of", text: "/ " + e.target })),
           el("span", { class: "rb" }, fill)
         );
-        var r = { e: e, li: li, chk: chk, num: num, goal: goal, fill: fill, day: sel };
+        var r = { e: e, li: li, chk: chk, num: num, goal: goal, fill: fill, day: sel, label: "erreicht (" + e.unit + ")" };
         if (T.supports(e.unit)) {
           r.tg = el("button", { type: "button", class: "tm-toggle", onclick: function () { toggleTimer(r); } });
           r.tg.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 13.5V9.5M9.5 2.5h5M12 2.5v3.5M19 6l1.5-1.5"/></svg>'; /* festes Symbol, keine Nutzerdaten */
@@ -5471,6 +5496,7 @@ html.sw-nav .tabs { touch-action: none; }
         var d = App.DAYS[sel], train = !!st.days[sel];
         var date = App.pause.dateOfDay(sel), paused = train && App.pause.is(date);
         rows = [];
+        bestMap = null;
         pauseEl = null;
         /* Ein offener Timer, dessen Übung oder Tag es nicht mehr gibt oder keine Zeiteinheit mehr hat, wird verworfen */
         var cur = T.current();
