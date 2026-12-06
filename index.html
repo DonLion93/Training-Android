@@ -150,9 +150,16 @@ button.day { background: transparent; cursor: pointer; }
 .chk { position: relative; display: block; width: 30px; height: 30px; }
 .chk input { position: absolute; inset: 0; opacity: 0; margin: 0; width: 100%; height: 100%; cursor: pointer; }
 .box { display: block; width: 30px; height: 30px; border-radius: 7px; border: 2px solid var(--muted); background: var(--surface); }
-.box::after { content: ""; display: block; width: 8px; height: 15px; border: solid var(--good-ink); border-width: 0 3px 3px 0; transform: translate(8px, 2px) rotate(45deg); opacity: 0; }
-.chk input:checked + .box { background: var(--good); border-color: var(--good); }
-.chk input:checked + .box::after { opacity: 1; }
+.box { position: relative; }
+.box::before, .box::after { content: ""; position: absolute; opacity: 0; }
+/* Haken (ab 100 %) */
+.box::after { left: 50%; top: 50%; width: 8px; height: 15px; border: solid var(--bx-ink, var(--good-ink)); border-width: 0 3px 3px 0; transform: translate(-50%, -58%) rotate(45deg); }
+/* X (1 bis 99 %) */
+.box::before { inset: 0; margin: auto; width: 14px; height: 14px;
+  background: linear-gradient(45deg, transparent 40%, var(--bx-ink, var(--good-ink)) 40% 60%, transparent 60%), linear-gradient(-45deg, transparent 40%, var(--bx-ink, var(--good-ink)) 40% 60%, transparent 60%); }
+.xrow[data-st="part"] .box, .xrow[data-st="full"] .box { background: linear-gradient(135deg, var(--c0), var(--c1)); border-color: var(--c1); }
+.xrow[data-st="part"] .box::before { opacity: 1; }
+.xrow[data-st="full"] .box::after { opacity: 1; }
 .chk input:focus-visible + .box { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ex { display: grid; min-width: 0; }
 .ex-name { font-weight: 600; font-size: 16px; overflow-wrap: anywhere; }
@@ -791,9 +798,12 @@ html.sw-nav .tabs { touch-action: none; }
 (function () {
   "use strict";
 
-  App.version = "1.44.0";
+  App.version = "1.45.0";
 
   App.changelog = [
+    { v: "1.45.0", date: "2026-12-01", items: [
+      "Geändert: Das Kästchen links bei jeder Übung nimmt jetzt die Farbe des Balkens an. Ohne Eintrag bleibt es leer, von 1 bis 99 % zeigt es ein X, ab 100 % einen Haken. Bei 100 % ist es grün, darüber violett. Ein Tipp auf ein Kästchen mit X setzt die Übung auf das Ziel."
+    ] },
     { v: "1.44.0", date: "2026-11-25", items: [
       "Geändert: Im Trainingsplan hakst du eine Übung nur noch über das Kästchen ganz links ab oder wieder ab. Ein Tipp auf den Namen der Übung macht nichts mehr.",
       "Neu: Übertrifft ein eingetragener Wert den bisherigen Tagesbestwert dieser Übung, wird er golden. Gleichstand zählt nicht, und die allererste Eintragung einer Übung auch nicht, weil es dann noch nichts zu schlagen gibt."
@@ -5318,6 +5328,22 @@ html.sw-nav .tabs { touch-action: none; }
         var rp = C.pct(v / e.target);
         r.fill.style.width = Math.min(100, rp) + "%";
         C.tint(r.fill, v > 0 ? rp : null);
+        /* Kästchen: leer ohne Eintrag, Haken ab 100 %, X darunter; Füllung in der Farbe des Balkens */
+        var st = v <= 0 ? "none" : full ? "full" : "part";
+        r.li.setAttribute("data-st", st);
+        C.tint(r.box, v > 0 ? rp : null);
+        if (v > 0) r.box.style.setProperty("--bx-ink", inkFor(rp)); else r.box.style.removeProperty("--bx-ink");
+        r.chk.setAttribute("aria-label", e.name + (st === "full" ? ": Ziel erreicht" : st === "part" ? ": teilweise erledigt, Antippen setzt auf Ziel" : ": offen"));
+      }
+
+      /* Haken oder X in Dunkel oder Weiß, je nachdem, was auf der Balkenfarbe besser lesbar ist */
+      function lum(hex) {
+        var c = [1, 3, 5].map(function (i) { var x = parseInt(hex.substr(i, 2), 16) / 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); });
+        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+      }
+      function inkFor(p) {
+        var b = C.band(p), l = (lum(b[1]) + lum(b[2])) / 2;
+        return (l + 0.05) / 0.05 > 1.05 / (l + 0.05) ? "#10131a" : "#ffffff";
       }
 
       /* Option "Erledigte Übungen nach unten": sortiert die Zeilen um. Während man in ein Zahlenfeld tippt, wird gewartet. */
@@ -5400,7 +5426,7 @@ html.sw-nav .tabs { touch-action: none; }
       }
 
       function buildRow(e) {
-        var cid = "chk-" + sel + "-" + e.id;
+        var cid = "chk-" + sel + "-" + e.id, box;
         var chk = el("input", { type: "checkbox", id: cid });
         var num = el("input", { type: "number", id: "num-" + sel + "-" + e.id, min: "0", inputmode: "numeric", placeholder: "0", "aria-label": e.name + " erreicht (" + e.unit + ")" });
         var v = C.doneOf(S.state(), sel, e.id);
@@ -5408,12 +5434,12 @@ html.sw-nav .tabs { touch-action: none; }
         var goal = el("span", { class: "ex-goal" });
         var fill = el("i");
         var li = el("li", { class: "xrow" },
-          el("label", { class: "chk" }, chk, el("span", { class: "box", "aria-hidden": "true" })),
+          el("label", { class: "chk" }, chk, box = el("span", { class: "box", "aria-hidden": "true" })),
           el("div", { class: "ex" }, el("div", { class: "ex-name", text: e.name }), goal),
           el("div", { class: "cnt" }, num, el("span", { class: "of", text: "/ " + e.target })),
           el("span", { class: "rb" }, fill)
         );
-        var r = { e: e, li: li, chk: chk, num: num, goal: goal, fill: fill, day: sel, label: "erreicht (" + e.unit + ")" };
+        var r = { e: e, li: li, chk: chk, box: box, num: num, goal: goal, fill: fill, day: sel, label: "erreicht (" + e.unit + ")" };
         if (T.supports(e.unit)) {
           r.tg = el("button", { type: "button", class: "tm-toggle", onclick: function () { toggleTimer(r); } });
           r.tg.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 13.5V9.5M9.5 2.5h5M12 2.5v3.5M19 6l1.5-1.5"/></svg>'; /* festes Symbol, keine Nutzerdaten */
